@@ -33,3 +33,11 @@
 ## 4. Explicit Scope & Blocker Decisions
 1. **Flow (Trade Delta) Blocker Accepted for Phase 0:** No executed aggressor-side `trades` feed exists for ES or NQ. Phase 0 covers **State, Location, and Context** only; no executed-delta claims are permitted until a Databento `trades` feed is acquired.
 2. **Trial #1 Split Deviation Logged:** `2021-12..2024-06` vs. `2024-07-02..2026-11` is ~52/48 (calendar midpoint of the 5-year span rather than 60/40). Because Trial #1 evaluated `2024-07-02..2026-11`, that window is now **Validation**, not sealed OOS.
+
+## 5. Pre-Trial #2 Audit Closures (Partial Sessions, State Eligibility & MDE)
+1. **Partial-Session Rule (Frozen):** Exclude all **21** CME holiday/early-close IS sessions (`< 390` 1m RTH bars: 18 `210`-bar 13:00 ET closes and 3 `225`-bar 13:15 ET closes) from state sampling and Trial #2, leaving **644** full 390m IS RTH days.
+   - Partial IS dates: `2022-01-17, 2022-02-21, 2022-05-30, 2022-06-20, 2022-07-04, 2022-09-05, 2022-11-24, 2022-11-25, 2023-01-16, 2023-02-20, 2023-05-29, 2023-06-19, 2023-07-03, 2023-07-04, 2023-09-04, 2023-11-23, 2023-11-24, 2024-01-15, 2024-02-19, 2024-05-27, 2024-06-19`.
+2. **State-Sample Reconciliation:** `102,246` raw 5m marks across 665 IS days (`1,494` fewer than `103,740` due to 21 early-close afternoons) minus `3,990` warmup (`bar_in_session < 15`) minus `1,330` `er.isna()` (`09:45` bar) = `96,926` rows; excluding the 21 partial days leaves **`95,312`** full-session eligible rows.
+3. **Full-Day `ER x abs_stretch` Cell Counts (No Outcomes Inspected):** Minimum cell size is **`1,417`** rows (`[0.5,1.0) x trend(>=0.45)`).
+4. **Minimum Detectable Effect (MDE):** At 80% power (`alpha=0.05`, day-clustered pooled IS `SE ~= 0.0318 R`), **`MDE = 0.0890 R`** (> `0.05 R` distinctness threshold).
+5. **Public Repo Redistribution Rule:** `reports/*.parquet` are gitignored and excluded from Git history; only hashes, schemas, manifests, ledgers, and code are hosted publicly.
