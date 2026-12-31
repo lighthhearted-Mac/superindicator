@@ -1,52 +1,51 @@
 # Statistician Protocol (Walk-Forward, Leakage, Calibration & Trial Control)
 
-**Owner:** Statistician  
+**Owner:** Statistician (`Antigravity`)  
 **Governing Charter:** [CHARTER.md](CHARTER.md) (Sections 6, 9, 10, 11)
 
-## 1. Four-Timestamp & Completed-Bar Discipline (Section 6.11)
-Every bar, event, and signal record separates four distinct timestamps:
-1. `signal_time`: Completed bar/event close when raw sensor condition forms.
-2. `confirmation_time`: Timestamp when acceptance/reclaim/multi-bar confirmation completes.
-3. `decision_time`: Bar close when the superindicator outputs state, pressure, reversal risk, confidence, and invalidation.
-4. `earliest_executable_time`: Strictly `>= decision_time + execution_latency` (next bar open or subsequent quote timestamp).
+## 1. Four-Timestamp, Completed-Bar & Exit Conventions (Section 6.11)
+Proven on `GLBX_ES_v0_ohlcv1m` / `GLBX_NQ_v0_ohlcv1m` (`GLBX.MDP3`, `ohlcv-1m`): `ts_event` is the **1-minute bar-open UTC timestamp** (e.g. `2022-01-06 14:50:00+00:00` = `09:50:00 ET` 1m bar `[09:50, 09:51)`):
+1. `signal_time = ts_event + 1m` (completed 1m bar close on the 5m grid, e.g. `09:51:00 ET`).
+2. `confirmation_time <= decision_time` (`= decision_time` when no multi-bar reclaim exists).
+3. `decision_time = ts_event + 1m` (completed 1m bar close).
+4. `earliest_executable_time = next_bar_open = decision_time` (`open` of the `09:51:00 ET` 1m bar).
+5. `exit_time = entry_time + 30m` (`open` of the 1m bar 30 minutes after entry bar start, e.g. `10:21:00 ET`).
 
-- **Completed-bar rule:** Using the completed decision bar (`signal_time == decision_time == bar_close`) is valid provided execution is simulated at `earliest_executable_time` (next bar `open` or later).
-- **Leakage veto:** Any feature window ending after `decision_time`, any `pub_ts`-gated data (`OI`, `GEX`) used before `decision_time >= pub_ts`, or any execution simulated before `earliest_executable_time` triggers an immediate **leakage veto**.
+- **Leakage veto:** Any feature window ending after `decision_time`, any `pub_ts`-gated data used before `decision_time >= pub_ts`, or any execution simulated before `earliest_executable_time` triggers an immediate **leakage veto**.
 
 ## 2. Split Custody, Validation vs. Sealed Holdout & Purge Formula
-- **Validation vs. Sealed Holdout:**
-  - `2021-12-01` to `2024-06-30` is **In-Sample (IS)** (~52% of 2021–2026 span).
-  - `2024-07-02` to `2026-11-30` (~48%) was touched in Trial #1 (`BASELINE_V1_KILLED`) and is therefore **Validation** (not sealed OOS).
-  - Walk-forward folds sit strictly inside `IS + Validation` (`2021-12` – `2026-11`) for ablation and calibration. Any final **sealed holdout** must come from forward data or an untouched pre-registered holdout slice.
-- **Purge Formula:**
-  $$\text{purge} \ge \text{label\_horizon} + \text{max\_feature\_lag} + \text{pub\_ts\_lag}$$
-  Minimum across session boundaries: `24 hours` (1 full session).
+- **IS:** `2021-12-01` – `2024-06-30` (~52%; `665` RTH days, `644` full 390m days after excluding 21 partial CME sessions).
+- **Validation (Touched in Trial #1):** `2024-07-02` – `2026-11-30` (~48%; no longer sealed OOS).
+- **Purge Formula:** $\text{purge} \ge \text{label\_horizon} + \text{max\_feature\_lag} + \text{pub\_ts\_lag}$ (minimum `24 hours` / 1 full session).
 
-## 3. Trial-Count & Eventization Discipline
-- Every variant, control, and informal look increments `TRIAL_LEDGER.csv` using the full schema (`trial_id`, `commit_sha`, `dataset_hash`, `parent_trial`, etc.).
-- Entries must be **eventized** (first trigger with cooldown and no overlapping same-asset/same-direction position), with **day-clustered bootstrap intervals** reported alongside raw `n` so overlapping ES/NQ trades are not treated as independent observations.
+## 3. Pre-Trial #2 Diagnostic Freeze (Plex IS Redundancy Specification)
+- **Sample:** Full IS RTH days only (`644` days minus `20` prior-session volatility warmup days = **`624` days**, **`84,864` rows** = `42,432` ES + `42,432` NQ across `68` eligible 5m grid marks `09:50..15:25 ET`).
+- **Outcome (`y_cont_R`):** Continuation-positive forward return in `1.5 * ATR20` risk units:
+  $$y_{\text{cont},R} = \text{sign}(\text{signed\_stretch}) \cdot \frac{\text{open}_{\text{entry}+30m} - \text{open}_{\text{entry}}}{1.5 \cdot \text{ATR}_{20,\text{decision}}}$$
+- **ROC Covariate vs. Direction Control (Named Separately):**
+  - `ROC20 = (close_decision - close_{decision-20m}) / ATR20_at_decision`
+  - **M0 covariate (`roc_aligned`):** `sign(signed_stretch) * ROC20` (continuous, ATR-normalized).
+  - **Deep direction control (Trial #2):** `sign(ROC20) == sign(signed_stretch)` (boolean match).
+- **M0 Control Models (Linear OLS, Refit Per Fold & Bootstrap):**
+  - With ROC: `y_cont_R ~ C(tod_30m) + C(asset) + C(vol_bin_5) + roc_aligned`
+  - Without ROC: `y_cont_R ~ C(tod_30m) + C(asset) + C(vol_bin_5)`
+  - `C(tod_30m)`: 30-minute RTH session buckets.
+  - `C(vol_bin_5)`: 5 quantile bins of `ATR20` computed within the **same `tod_30m` bucket over the prior 20 completed full sessions** (`<= session_date - 1`).
+- **5-Fold Purged CV & Bootstrap:** 5 chronological day-grouped folds inside the `624` IS days (`24h` purge at each boundary). **`B = 10,000`** day-clustered bootstrap resamples (refitting `M0` inside each fold/resample).
+- **Primary Contrasts & Inference Mapping (C1, C2, C3):**
+  - `C1`: Stretch gradient (`|stretch| >= 2.0` minus `< 0.5`) in `trend` (`ER >= 0.45`).
+  - `C2`: ER gradient (`trend >= 0.45` minus `balance < 0.30`) in `|stretch| >= 1.5`.
+  - `C3`: Interaction `(C1 in trend) - (C1 in balance)`.
+  - **Distinct:** At least one of `C1–C3` has Holm-adjusted two-sided bootstrap `p < 0.05` AND `|point| >= 0.05 R` (displayed intervals Bonferroni-adjusted).
+  - **Redundant (Intersection-Union Equivalence):** All three unadjusted `90%` day-clustered intervals lie wholly inside `[-0.05 R, +0.05 R]`.
+  - **Inconclusive:** Anything else (estimation-first; `0.05 R` margin is not widened).
 
-## 4. Calibration & Permutation Standards
-- **Fixed calibration buckets are primary** (e.g., `confidence` `[0,20), [20,40), [40,60), [60,80), [80,100]`); equal-count quintiles are diagnostic only.
-- Report **points, ticks, and dollars per trade** alongside `R` (split into spread, slippage, and commission).
-- **Permutation / Shuffle tests** must preserve session, time-of-day, and regime structure, and report **effect size** (mean R difference vs. shuffled null) alongside p-value.
-
-## 5. Pre-Trial #2 Diagnostic Freeze (Plex Redundancy Specification)
-- **Sample & Partial Sessions:** Full IS RTH days only (`2021-12-01` – `2024-06-30`, excluding 21 partial CME sessions = `644` common full 390m days, `95,312` 5m state rows; minimum `ER x abs_stretch` cell count is `1,417`, so no stratum merge is needed; fallback merges `>=1.5` only if any future cell `< 500`).
-- **M0 Control Model (Linear OLS, Refit Per Fold & Bootstrap):**
-  - With ROC: `fwd_ret_30m_atr ~ C(hour_et) + C(asset) + vol_pct_20d + roc_20m`
-  - Without ROC: `fwd_ret_30m_atr ~ C(hour_et) + C(asset) + vol_pct_20d`
-  - `vol_pct_20d`: causal percentile rank of current `ATR_20` within the prior 20 completed full sessions' 5m `ATR_20` distribution for that asset (`<= session_date - 1`).
-  - `roc_20m`: `(close_t - close_{t-20}) / atr_20_t` at completed decision bar `t` (`decision_time = ts_event + 1m`).
-- **5-Fold CV & Bootstrap:** 5 chronological day-grouped folds inside the `644` IS days with a `24h` (1 full session) purge gap at each boundary; `M0` is refit inside each fold and inside each day-clustered bootstrap resample (`B=1000`).
-- **Entry/Exit Price Conventions:** `decision_time = ts_event + 1m`; `earliest_executable_time = next_bar_open` (`entry_price = next_open`); `exit_price = close_{t+30}` (30m horizon); `ATR_20` computed strictly on bars `<= t`.
-- **Verdict Mapping (C1, C2, C3):**
-  - `C1`: Stretch gradient (`>=2.0` minus `<0.5`) in `trend` (`ER >= 0.45`); `C2`: ER gradient (`trend` minus `balance`) in `abs_stretch >= 1.5`; `C3`: `(C1 in trend) - (C1 in balance)`.
-  - **Distinct:** >= 1 primary contrast has `|point| >= 0.05 R` and Holm-adjusted 90% day-clustered CI excludes `0`. **Redundant:** All three 90% CIs lie wholly within `[-0.05 R, +0.05 R]`. **Inconclusive:** Anything else.
-
-## 6. Trial #2 Eventization, Controls & Proposed Economic Continuation Gate
-- **Eventization (Deep Corrections):** Generate candidates per `(asset, direction, regime)`, then enforce global per-asset re-arm (must be false on `>=1` completed bar before re-trigger) and one-position-per-asset admission (`cooldown = max(entry + 30m, exit_time)`), logging blocked same-asset/flip triggers to `suppression_log`.
-- **Overlap Grouping:** Fixed 30-minute session buckets (`floor(entry_epoch / 1800s)`), no transitive chaining.
-- **5 Boring Controls (Identical Timestamps):** (1) `ER` trend state alone, (2) `VWAP` side + `ER` (no stretch), (3) `roc_20m` direction, (4) `abs_stretch` alone, (5) `1,000`-seed random direction distribution (`mean` + `5th/95th` percentiles of `raw_R` and `net_R`).
-- **Proposed Economic Continuation Gate (For Integrator Z Ratification):** Continue the 1m / 30m-horizon implementation family only if >= 1 pre-declared asset/cell satisfies all four: (1) 95% day-clustered lower bound of `raw_R > 0`, (2) `mean_raw_R >= 0.75 * asset_cost_R` (approaching asset cost: `0.214 R` ES / `0.097 R` NQ modeled), (3) frequency `>= 0.20` setups/day/asset, and (4) distinct conditional gradient (`>= 0.05 R` Holm-adjusted) over boring controls.
+## 4. Trial #2 Eventization, Controls & Economic Continuation Gate
+- **Eventization (Deep Freeze):** Generate candidates per `(asset, direction, regime)` stream; re-arm **per stream** (`C_{a,d,r}` must become false on `>=1` completed bar before re-triggering that stream); admit **globally per asset** (one open position per asset, cooldown `= max(entry + 30m, exit_time)`), logging blocked same-asset and flip triggers to `suppression_log`.
+- **Overlap Grouping:** Explicitly frozen to **fixed 30-minute session buckets** (`floor(entry_epoch / 1800s)`), no transitive chaining.
+- **5 Boring Controls (Identical Timestamps):** (1) `ER` trend state alone, (2) `VWAP` side + `ER` (no stretch), (3) `sign(ROC20) == sign(stretch)` direction control, (4) `|stretch|` alone, (5) `1,000`-seed random direction distribution (`mean`, `p5`, `p95` of `raw_R` and `net_R`).
+- **Economic Continuation Gate (Adopted Plex + Z + Statistician Rule):**
+  - **Cells:** `trend` continuation and `balance` fade, each at `|stretch| >= 1.5`, separately for `ES` and `NQ`.
+  - **Resolution Sample:** Eventized IS **Trial #2** (`0.20`/day/asset remains a kill floor only).
+  - **Continuation Criteria (all required in >= 1 asset-cell):** (1) `>= 500` events across `>= 100` days per asset-cell, (2) `mean_raw_R >= 0.75 * asset_cost_R`, (3) 95% day-clustered `raw_R` lower bound `> 0`, (4) distinct conditional gradient `>= 0.05 R` with lower bound `> 0` after multiplicity control. **NQ branch remains unresolved** until NQ BBO spread and slippage are measured.
 - **Ledger Deduplication:** Deduplicate relayed submissions by `(contributor, timestamp_utc, sha256(content))`.
