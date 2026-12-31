@@ -1,0 +1,88 @@
+{
+  "common_eligible_is_days": 665,
+  "state_sample_is_rows": 96926,
+  "clustered_uncertainty_net_R": {
+    "pooled": {
+      "n_trades": 9198,
+      "n_days": 665,
+      "n_overlap_groups": 5599,
+      "mean": -0.1892,
+      "std": 2.4657,
+      "ci95_low": -0.2501,
+      "ci95_high": -0.1274
+    },
+    "trend": {
+      "n_trades": 3524,
+      "n_days": 660,
+      "n_overlap_groups": 2567,
+      "mean": -0.0995,
+      "std": 2.5566,
+      "ci95_low": -0.2023,
+      "ci95_high": 0.0141
+    },
+    "balance": {
+      "n_trades": 5674,
+      "n_days": 660,
+      "n_overlap_groups": 3865,
+      "mean": -0.2449,
+      "std": 2.4061,
+      "ci95_low": -0.3355,
+      "ci95_high": -0.1628
+    }
+  },
+  "clustered_uncertainty_raw_R": {
+    "pooled": {
+      "n_trades": 9198,
+      "n_days": 665,
+      "n_overlap_groups": 5599,
+      "mean": 0.008,
+      "std": 2.4623,
+      "ci95_low": -0.0534,
+      "ci95_high": 0.0712
+    },
+    "trend": {
+      "n_trades": 3524,
+      "n_days": 660,
+      "n_overlap_groups": 2567,
+      "mean": 0.0945,
+      "std": 2.5552,
+      "ci95_low": -0.0083,
+      "ci95_high": 0.208
+    },
+    "balance": {
+      "n_trades": 5674,
+      "n_days": 660,
+      "n_overlap_groups": 3865,
+      "mean": -0.0458,
+      "std": 2.4015,
+      "ci95_low": -0.1344,
+      "ci95_high": 0.0344
+    }
+  },
+  "cost_decomposition": {
+    "ES": {
+      "n": 4671,
+      "trades_per_common_day": 7.024,
+      "median_stop_points": 3.4875,
+      "median_cost_R": 0.2437,
+      "p75_cost_R": 0.3358,
+      "p90_cost_R": 0.4401,
+      "agg_cost_pts_over_agg_stop_pts": 0.214,
+      "spread_points": 0.26,
+      "slippage_points": 0.5,
+      "commission_points": 0.09
+    },
+    "NQ": {
+      "n": 4527,
+      "trades_per_common_day": 6.808,
+      "median_stop_points": 15.5812,
+      "median_cost_R": 0.1107,
+      "p75_cost_R": 0.1513,
+      "p90_cost_R": 0.1949,
+      "agg_cost_pts_over_agg_stop_pts": 0.0965,
+      "spread_points": 0.5,
+      "slippage_points": 1.0,
+      "commission_points": 0.225
+    }
+  }
+}
