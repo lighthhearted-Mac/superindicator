@@ -90,42 +90,45 @@
   - Primary model: `y ~ controls + stretch_c * C(ER strata)`, where `stretch_c = |stretch| - 1.0`, `balance` (`ER < 0.30`) is the reference stratum, `transition` (`0.30 <= ER < 0.45`) is modeled via `d_trans` and `stretch_c * d_trans`, and `trend` (`ER >= 0.45`) is contrasted directly against `balance`.
   - Secondary contrast `er_level_diff_trend_minus_balance_at_stretch_1.0` explicitly tests `trend - balance` at `|stretch| = 1.0` (`stretch_c = 0`), with transition modeled separately.
   - Holm family (`alpha = 0.05` FWER): `{trend_stretch_slope, balance_stretch_slope, trend_minus_balance_slope_diff}`.
-  - **Explicit Power Disclosure for Plex Ratification:** Even under overlap-aware `SE ≈ 0.059–0.060 R/σ`, the 90% CI half-width is `~0.097–0.099 R/σ`, so **`Redundant` (`90% CI wholly inside ±0.05 R/σ`) is unreachable**. This diagnostic can detect a large slope difference (`~0.19 R/σ` at 80% power; `~0.14 R/σ` Holm rank-1 significance threshold) or estimate it imprecisely; it cannot certify redundancy at `±0.05 R/σ`.
+  - **Explicit Power Disclosure for Plex Ratification:** Even under sign-aware overlap `SE ≈ 0.0546–0.0557 R/σ`, the 90% CI half-width is `~0.0898–0.0917 R/σ` (and `0.0718–0.0734 R/σ` even at `0.8x` $\sigma$), so **`Redundant` (`90% CI wholly inside ±0.05 R/σ`) is unreachable**. This diagnostic can detect a large slope difference (`~0.177–0.180 R/σ` at 80% power; `~0.131–0.133 R/σ` Holm rank-1 significance threshold) or estimate it imprecisely; it cannot certify redundancy at `±0.05 R/σ`.
   - **Descriptive `C1–C3` Row Shares (`N = 84,864`):**
     - `C1`: `4,228` rows (**`4.98%`**) — `(er >= 0.45) & ((abs_stretch >= 2.0) | (abs_stretch < 0.5))`
     - `C2`: `19,190` rows (**`22.61%`**) — `((er >= 0.45) | (er < 0.30)) & (abs_stretch >= 1.5)`
     - `C3`: `21,037` rows (**`24.79%`**) — `((er >= 0.45) | (er < 0.30)) & ((abs_stretch >= 2.0) | (abs_stretch < 0.5))`
 
-- **Overlap-Aware Cluster-Sandwich Methodology (`src/compute_named_mdes.py`, `reports/named_contrast_mdes.json`):**
-  - **Cluster unit:** `session_date` (`624` full RTH days, pooling ES and NQ so same-asset overlap and cross-asset contemporaneous/lagged dependence are both captured).
-  - **Sandwich formula:** $V_{\text{overlap}} = \sigma^2 (X^\top X)^{-1} \left(\sum_{d=1}^{624} X_d^\top \Omega_d X_d\right) (X^\top X)^{-1}$, where $\sigma = 2.4623$ (Trial #1 IS pooled `raw_R` SD) and for lag $k = |t_i - t_j| / 5\text{ min}$ within day $d$:
-    - Same asset ($a_i = a_j, i \neq j$): $\Omega_d(i,j) = \rho_{\text{day}} + (1 - \rho_{\text{day}})\max(0, 1 - k/6)$ (gives `5/6 = 0.8333` at $k=1$ before $\rho_{\text{day}}$).
-    - Cross asset ($a_i \neq a_j$): $\Omega_d(i,j) = \rho_{\text{day}} + (1 - \rho_{\text{day}})\,c_{\text{cross}}\max(0, 1 - k/6)$.
-    - Primary kernel: `c_cross = 0.75, rho_day = 0.02` (`min_eig(Omega_d) = 0.000674 > 0`, guaranteed PSD). Sensitivities: `overlap_low` (`0.50, 0.00`) and `overlap_high` (`0.90, 0.05`) in `reports/named_contrast_mdes.json`.
+- **Data Hygiene & Sign-Aware Overlap-Cluster Methodology (`src/compute_named_mdes.py`, `reports/named_contrast_mdes.json`):**
+  - **Dynamic partial-day derivation:** Derived directly from 1m RTH bar counts (`< 390` bars up to `2024-06-30`), yielding `21` dates (`sha256: 0962c397c04916e851a7bb687681c6a1cea057ca3b69bbfaadc4497a5de96ed4`) rather than a hardcoded list.
+  - **Zero forward columns & exact `vol_bin_5` warmup:** Eligibility uses pure timestamp/feature rules (`slot_5m` on 5m grid `09:50..15:25 ET`, `bar_in_session` `21..356`). `vol_bin_5` is computed across all `644` full sessions (including the `20` warmup days `2021-12-01..2021-12-29`) before dropping those `20` warmup days, leaving **`0` fallback rows** in `84,864`.
+  - **Cluster unit & sign-aware sandwich formula:** `session_date` (`624` days, pooling ES and NQ). Because signed outcomes are $y_i = s_i \tilde{y}_i$ with $s_i = \text{sign}(\text{signed\_stretch}_i) \in \{-1,+1\}$, the signed kernel is $\Omega_d^{\text{signed}}(i, j) = s_i s_j\,\Omega_d(i, j)$:
+    $$V_{\text{overlap}} = \sigma^2 (X^\top X)^{-1} \left(\sum_{d=1}^{624} (s_d \odot X_d)^\top \Omega_d (s_d \odot X_d)\right) (X^\top X)^{-1}$$
+    where $\Omega_d(i, j) = \rho_{\text{day}} + (1 - \rho_{\text{day}}) c_{ij} \max(0, 1 - k/6)$ with $c_{ij}=1$ (same asset) or $c_{\text{cross}}$ (cross asset) and $k = |t_i - t_j|/5\text{ min}$.
+  - **Residual $\sigma$ assumption & linear sensitivity:** $\sigma = 2.4623$ is an **unverified outcome-blind assumption** (not claimed conservative). Under `overlap_primary` (`c_cross=0.75, rho_day=0.02`), primary `SE` and `MDE_holm1` scale linearly: `0.8x (1.9698)`: `SE=0.0437/0.0446`, `MDE=0.1414/0.1442`; `1.0x (2.4623)`: `SE=0.0546/0.0557`, `MDE=0.1767/0.1803`; `1.2x (2.9548)`: `SE=0.0655/0.0668`, `MDE=0.2120/0.2164`; `1.5x (3.6934)`: `SE=0.0819/0.0835`, `MDE=0.2651/0.2704` (`without_roc / with_roc`).
 
-- **Outcome-Blind Overlap-Aware MDEs (`overlap_primary`: `c_cross=0.75, rho_day=0.02`, 80% power):**
+- **Outcome-Blind Sign-Aware Overlap MDEs (`overlap_primary`: `c_cross=0.75, rho_day=0.02`, 80% power):**
   - **Without `roc_aligned` (`without_roc`):**
-    1. `balance_stretch_slope` (`R/σ`): `se_naive=0.0169`, `se_overlap=0.0390`, `DEFF=5.32`, `N_eff=15,957.3`, `90% CI hw=0.0642`, `Holm-1 sig=0.0934`, `MDE_unadj=0.1093`, `MDE_holm1=0.1262`.
-    2. `trend_stretch_slope` (`R/σ`): `se_naive=0.0322`, `se_overlap=0.0562`, `DEFF=3.04`, `N_eff=27,938.9`, `90% CI hw=0.0925`, `Holm-1 sig=0.1346`, `MDE_unadj=0.1575`, `MDE_holm1=0.1818`.
-    3. `trend_minus_balance_slope_diff` (**PRIMARY**, `R/σ`): `se_naive=0.0365`, `se_overlap=0.0599`, `DEFF=2.70`, `N_eff=31,380.9`, `90% CI hw=0.0986`, `Holm-1 sig=0.1435`, `MDE_unadj=0.1680`, `MDE_holm1=0.1939`.
-    4. `er_level_diff_trend_minus_balance_at_stretch_1.0` (**SECONDARY**, `R`): `se_naive=0.0328`, `se_overlap=0.0546`, `DEFF=2.77`, `N_eff=30,688.8`, `90% CI hw=0.0898`, `Holm-1 sig=0.1306`, `MDE_unadj=0.1529`, `MDE_holm1=0.1765`.
-    5. `continuous_z_stretch_x_z_er` (**SENSITIVITY**, `R per 1 SD*1 SD`): `se_naive=0.0079`, `se_overlap=0.0138`, `DEFF=3.10`, `N_eff=27,417.9`, `90% CI hw=0.0227`, `Holm-1 sig=0.0331`, `MDE_unadj=0.0387`, `MDE_holm1=0.0447`.
+    1. `balance_stretch_slope` (`R/σ`): `se_naive=0.0169`, `se_overlap=0.0338`, `DEFF=4.01`, `N_eff=21,187.4`, `90% CI hw=0.0557`, `Holm-1 sig=0.0810`, `MDE_unadj=0.0948`, `MDE_holm1=0.1095`.
+    2. `trend_stretch_slope` (`R/σ`): `se_naive=0.0322`, `se_overlap=0.0508`, `DEFF=2.49`, `N_eff=34,138.7`, `90% CI hw=0.0836`, `Holm-1 sig=0.1217`, `MDE_unadj=0.1425`, `MDE_holm1=0.1645`.
+    3. `trend_minus_balance_slope_diff` (**PRIMARY**, `R/σ`): `se_naive=0.0365`, `se_overlap=0.0546`, `DEFF=2.24`, `N_eff=37,806.5`, `90% CI hw=0.0898`, `Holm-1 sig=0.1307`, `MDE_unadj=0.1530`, `MDE_holm1=0.1767`.
+    4. `er_level_diff_trend_minus_balance_at_stretch_1.0` (**SECONDARY**, `R`): `se_naive=0.0328`, `se_overlap=0.0488`, `DEFF=2.22`, `N_eff=38,312.1`, `90% CI hw=0.0803`, `Holm-1 sig=0.1169`, `MDE_unadj=0.1368`, `MDE_holm1=0.1580`.
+    5. `continuous_z_stretch_x_z_er` (**SENSITIVITY**, `R per 1 SD*1 SD`): `se_naive=0.0079`, `se_overlap=0.0126`, `DEFF=2.59`, `N_eff=32,787.5`, `90% CI hw=0.0208`, `Holm-1 sig=0.0303`, `MDE_unadj=0.0354`, `MDE_holm1=0.0409`.
   - **With `roc_aligned = sign(signed_stretch) * ROC20` (`with_roc`, computed outcome-blind from 1m OHLCV):**
-    1. `balance_stretch_slope` (`R/σ`): `se_naive=0.0173`, `se_overlap=0.0414`, `DEFF=5.71`, `N_eff=14,858.4`, `90% CI hw=0.0682`, `Holm-1 sig=0.0992`, `MDE_unadj=0.1161`, `MDE_holm1=0.1341`.
-    2. `trend_stretch_slope` (`R/σ`): `se_naive=0.0336`, `se_overlap=0.0588`, `DEFF=3.06`, `N_eff=27,751.1`, `90% CI hw=0.0967`, `Holm-1 sig=0.1407`, `MDE_unadj=0.1647`, `MDE_holm1=0.1902`.
-    3. `trend_minus_balance_slope_diff` (**PRIMARY**, `R/σ`): `se_naive=0.0369`, `se_overlap=0.0590`, `DEFF=2.56`, `N_eff=33,185.2`, `90% CI hw=0.0970`, `Holm-1 sig=0.1412`, `MDE_unadj=0.1653`, `MDE_holm1=0.1908`.
-    4. `er_level_diff_trend_minus_balance_at_stretch_1.0` (**SECONDARY**, `R`): `se_naive=0.0347`, `se_overlap=0.0576`, `DEFF=2.76`, `N_eff=30,789.0`, `90% CI hw=0.0947`, `Holm-1 sig=0.1378`, `MDE_unadj=0.1613`, `MDE_holm1=0.1862`.
-    5. `continuous_z_stretch_x_z_er` (**SENSITIVITY**, `R per 1 SD*1 SD`): `se_naive=0.0081`, `se_overlap=0.0136`, `DEFF=2.83`, `N_eff=29,993.3`, `90% CI hw=0.0224`, `Holm-1 sig=0.0326`, `MDE_unadj=0.0381`, `MDE_holm1=0.0440`.
+    1. `balance_stretch_slope` (`R/σ`): `se_naive=0.0173`, `se_overlap=0.0355`, `DEFF=4.19`, `N_eff=20,270.2`, `90% CI hw=0.0584`, `Holm-1 sig=0.0849`, `MDE_unadj=0.0994`, `MDE_holm1=0.1148`.
+    2. `trend_stretch_slope` (`R/σ`): `se_naive=0.0336`, `se_overlap=0.0554`, `DEFF=2.72`, `N_eff=31,197.6`, `90% CI hw=0.0912`, `Holm-1 sig=0.1327`, `MDE_unadj=0.1554`, `MDE_holm1=0.1794`.
+    3. `trend_minus_balance_slope_diff` (**PRIMARY**, `R/σ`): `se_naive=0.0369`, `se_overlap=0.0557`, `DEFF=2.28`, `N_eff=37,171.9`, `90% CI hw=0.0917`, `Holm-1 sig=0.1334`, `MDE_unadj=0.1562`, `MDE_holm1=0.1803`.
+    4. `er_level_diff_trend_minus_balance_at_stretch_1.0` (**SECONDARY**, `R`): `se_naive=0.0347`, `se_overlap=0.0500`, `DEFF=2.08`, `N_eff=40,822.8`, `90% CI hw=0.0822`, `Holm-1 sig=0.1197`, `MDE_unadj=0.1401`, `MDE_holm1=0.1617`.
+    5. `continuous_z_stretch_x_z_er` (**SENSITIVITY**, `R per 1 SD*1 SD`): `se_naive=0.0081`, `se_overlap=0.0131`, `DEFF=2.63`, `N_eff=32,222.4`, `90% CI hw=0.0216`, `Holm-1 sig=0.0314`, `MDE_unadj=0.0368`, `MDE_holm1=0.0425`.
 
 - **Continuous Interaction Scale Reconciliation:**
   - On `84,864` rows: `SD(|stretch|) = 0.6692`, `SD(ER) = 0.1628`, `mean(ER | trend) = 0.5521`, `mean(ER | balance) = 0.1390`, `ER separation = 0.4131`.
-  - Conversion factor: `0.4131 / (0.1628 * 0.6692) = 3.7925`. Thus `0.0447 R` (`without_roc` Holm-1 MDE) corresponds to `0.0447 * 3.7925 = 0.1695 R/σ` (vs `0.1939 R/σ` for `trend_minus_balance_slope_diff`; the `1.14x` ratio reflects pooling transition rows linearly vs contrasting outer strata).
+  - Conversion factor: `0.4131 / (0.1628 * 0.6692) = 3.7925`. Thus `0.0409 R` (`without_roc` Holm-1 MDE) corresponds to `0.0409 * 3.7925 = 0.1551 R/σ` (vs `0.1767 R/σ` for `trend_minus_balance_slope_diff`; the `1.14x` ratio reflects pooling transition rows linearly vs contrasting outer strata).
 
-- **Formula-Level Feature Endpoint Timestamps (`bar_in_session` 21..356, e.g., `ts_event = 09:50:00 ET` bar closing at `09:51:00 ET`):**
-  - `displacement20`: `|close[09:50:00] - close[09:30:00]|` (`bar 21` minus `bar 1`).
-  - `ER20`: `displacement20 / sum_{j=09:31:00}^{09:50:00} |close[j] - close[j-1m]|` (bars `09:30:00` through `09:50:00` inclusive; 20 1m returns).
-  - `ATR20`: `mean_{j=09:31:00}^{09:50:00} TR[j]` (20 1m true ranges using `bar 2..21` so `prev_close` starts at `09:30:00`).
-  - `ROC20`: `(close[09:50:00] - close[09:30:00]) / ATR20[09:50:00]`.
+- **Formula-Level Feature & Outcome Endpoint Timestamps (`baseline.py` `ts_event` = bar open):**
+  - At `ts_event = 09:50:00 ET` (`bar_in_session = 21`, bar `[09:50:00, 09:51:00)` closing at `09:51:00 ET`):
+    - `displacement20`: `|close[09:50:00] - close[09:30:00]|`
+    - `ER20`: `displacement20 / sum_{j=09:31:00}^{09:50:00} |close[j] - close[j-1m]|`
+    - `ATR20`: `mean_{j=09:31:00}^{09:50:00} TR[j]` (`prev_close` starts at `09:30:00`)
+    - `ROC20`: `(close[09:50:00] - close[09:30:00]) / ATR20[09:50:00]`
+  - **Entry / Exit Off-by-One Clarification (`baseline.py` lines 109–111):** `next_open = open.shift(-1)` (`09:51:00` bar open) and `fwd_close_30 = close.shift(-31)` (`10:20:00` bar close = `10:21:00`, i.e., 30m after `09:51:00` entry). At `ts_event = 15:25:00`, `shift(-31)` is `15:56:00` bar close (`15:57:00`, inside RTH); `15:30:00` would hit `16:01:00` (outside RTH).
 
 - **One-Bar Latency Sensitivity Sample:**
-  - `entry = next_ts + 1m` and `exit = entry + 30m` with exit-bar start `<= 15:55:00 ET` drops `15:25` decision rows (`15:25` -> `entry 15:27` -> `exit 15:57 > 15:55`). The 1-bar latency sensitivity therefore uses the reduced **`83,616`-row sample** (`67` rows/asset-day, `09:50..15:20 ET`).
+  - `entry = shift(-2)` (`15:27:00` open) and `exit-bar start <= 15:55:00 ET` drops `15:25` decision rows (`15:25` -> `entry 15:27` -> `exit 15:57 > 15:55`), so the 1-bar latency sensitivity uses the reduced **`83,616`-row sample** (`67` rows/asset-day, `09:50..15:20 ET`).
