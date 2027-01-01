@@ -81,3 +81,22 @@
   - **Licence:** Exposure removed from controlled surfaces; rights and external copies unresolved.
   - **December Custody:** Controlled dataset maximum timestamp attested (`2026-11-30 23:59:00+00:00`, `has_dec_2026 = False`); no broader non-inspection claim.
   - **Verification Status:** Freeze contents **AG-reported until Z verifies this corrigendum commit**.
+
+---
+
+## 6. Named-Contrast MDEs, Endpoint Timestamps & One-Bar Latency Sensitivity (Corrigendum Addendum)
+
+- **Primary Estimand Redesign (Adopted Subject to Plex Ratification):**
+  - Primary model: `y ~ controls + stretch_c * C(ER strata)`, where `stretch_c = |stretch| - 1.0`.
+  - Holm family: `{trend_stretch_slope, balance_stretch_slope, trend_minus_balance_slope_diff}` (`alpha = 0.05` FWER), with verdict keyed to `trend_minus_balance_slope_diff` (`|point| >= 0.05 R/sigma` + Holm `p < 0.05` for `Distinct`; unadjusted 90% CI within `±0.05 R/sigma` for `Redundant`). `C1–C3` (`4.98%`, `22.61%`, `24.79%` of rows) are descriptive only.
+- **Outcome-Blind Named-Contrast MDEs (`reports/named_contrast_mdes.json`, `N=84,864`, `624` days, `std_raw_R=2.4623`, cluster-cov `R_d(rho=0.075)`, 80% power):**
+  1. `balance_stretch_slope` (`R per 1σ |stretch|`): `se_clust=0.0243`, `DEFF=2.07`, `N_eff=41,048.3`, `MDE_unadj=0.0681 R/σ`, `MDE_holm_rank1=0.0787 R/σ`.
+  2. `trend_stretch_slope` (`R per 1σ |stretch|`): `se_clust=0.0355`, `DEFF=1.21`, `N_eff=70,199.6`, `MDE_unadj=0.0994 R/σ`, `MDE_holm_rank1=0.1147 R/σ`.
+  3. `trend_minus_balance_slope_diff` (**PRIMARY**, `R per 1σ |stretch|`): `se_clust=0.0390`, `DEFF=1.15`, `N_eff=74,003.9`, `MDE_unadj=0.1094 R/σ`, `MDE_holm_rank1=0.1263 R/σ`.
+  4. `er_level_diff_at_stretch_1.0` (**SECONDARY**, `R`): `se_clust=0.0357`, `DEFF=1.18`, `N_eff=71,630.6`, `MDE_unadj=0.1001 R`, `MDE_holm_rank1=0.1155 R`.
+  5. `continuous_z_stretch_x_z_er` (**SENSITIVITY**, `R per 1 SD*1 SD`): `se_clust=0.0086`, `DEFF=1.19`, `N_eff=71,332.6`, `MDE_unadj=0.0240 R`, `MDE_holm_rank1=0.0277 R`.
+  *(Sensitivity at `rho=0.05` and `rho=0.10` is recorded in `reports/named_contrast_mdes.json`; `with_roc` MDEs will be reported alongside `without_roc` in the diagnostic.)*
+- **Exact Endpoint Timestamps (1m RTH Bars, Inclusive of Decision Bar):**
+  - At `decision_time = 09:50:00 ET` (close of `ts_event = 09:49:00` bar), `ATR20`, `ER20`, `displacement20`, and `ROC20` use the 20 completed 1m bars `[09:30:00, 09:50:00)` (bar opens `09:30:00` through `09:49:00` inclusive), with zero post-`09:50:00` data.
+- **One-Bar Latency Sensitivity Specification:**
+  - Mandatory sensitivity arm before any economic claim: `entry_time = decision_time + 1m` (open of 1m bar starting 1m after `decision_time`), `exit_time = entry_time + 30m` (exit-bar start `<= 15:55:00 ET`).
